@@ -168,7 +168,143 @@ sudo certbot --nginx -d your-domain.com -d www.your-domain.com
    sudo systemctl enable image-uploader
    sudo systemctl restart nginx
    ```
+____ 2nd way of deploying python using  uwsgi_pass
+1. first of copy app into server 
+2. Then install venv into the root directory of the project 
+``` bash cd /var/www/image-uploader
+python3 -m venv venv
+source venv/bin/activate
+```
+3. install uwsgi
+```bash
+pip install flask uwsgi
+pip install pillow
+```
+4. then run
+```bash 
+pip freeze > requirements.txt
+```
+5. Attach wsgi.py file into the root
+```bash 
+nano wsgi.py 
+```
+6. Then paste following codes 
+```bash
+   from app import app
 
+if __name__ == "__main__":
+    app.run()
+```
+7. Then run 
+```bash 
+venv/bin/uwsgi \
+  --http :8000 \
+  --wsgi-file wsgi.py \
+  --callable app
+```
+8. now test if app is running
+```bash 
+curl -I http://127.0.0.1:8000
+
+```
+Expected relsult 
+```bash
+   HTTP/1.1 200 OK
+   Content-Type: text/html; charset=utf-8
+   Content-Length: 6183
+```
+
+9. Now run for the production 
+```bash
+venv/bin/uwsgi \
+  --socket image-uploader.sock \ # socket name will as your choice as here is image-uploader.sock
+  --chmod-socket=660 \
+  --wsgi-file wsgi.py \
+  --callable app
+# there will a image-uploader.sock into the root directory
+```
+
+10.
+```bash 
+ nano /etc/nginx/conf.d/image-uploader.conf
+ ```
+11. Paste it into the configuration file 
+```bash
+server {
+    listen 80;
+    server_name simple.python.example.com;
+
+    location / {
+        include uwsgi_params;
+        uwsgi_pass unix:/var/www/simple-python-app/image-uploader.sock;
+    }
+
+    location /static {
+        alias /var/www/image-uploader/app/static;
+    }
+
+    client_max_body_size 5M;
+}
+```
+Run:
+```bash 
+sudo nginx -t
+sudo systemctl reload nginx
+```
+12. Then create system service file
+```bash 
+sudo nano /etc/systemd/system/image-uploader-uwsgi.service
+```
+
+Then patse it 
+```bash
+[Unit]
+Description=uWSGI Python App
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/python-app
+Environment="PATH=/var/www/python-app/venv/bin"
+ExecStart=/var/www/python-app/venv/bin/uwsgi \
+  --socket /var/www/python-app/python-uploader.sock \
+  --chmod-socket=660 \
+  --uid www-data \
+  --gid www-data \
+  --wsgi-file wsgi.py \
+  --callable app \
+  --master \
+  --processes 2 \
+  --threads 2 \
+  --vacuum \
+  --die-on-term
+
+Restart=always
+RestartSec=3
+Type=simple
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+
+```
+
+Note:: before running given below command check if the project root's ownership and make ownership consistent
+Then run 
+```bash 
+sudo systemctl daemon-reexec
+sudo systemctl daemon-reload
+sudo systemctl start image-uploader-uwsgi
+sudo systemctl enable image-uploader-uwsgi
+```
+
+If you face permission issue then fix the permission
+```bash
+   sudo chown -R www-data:www-data /var/www/simple-python-app
+   sudo chmod -R 755 /var/www/simple-python-app/static
+```
 ## Monitoring and Maintenance
 
 ### Logs
